@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>ASCII Tulip Bouquet — diamondart.dev</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #070505;
+    font-family: "JetBrains Mono", "Consolas", "Courier New", Menlo, monospace;
+    touch-action: none;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+  }
+  canvas:active { cursor: grabbing; }
+  .vignette {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(circle at 50% 44%, transparent 45%, rgba(0, 0, 0, 0.58) 100%);
+    z-index: 4;
+  }
+  .controls {
+    position: fixed;
+    right: 14px;
+    bottom: 18px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 7px;
+    max-width: 62vw;
+    z-index: 10;
+  }
+  .btn {
+    background: rgba(20, 16, 17, 0.72);
+    color: #f5eae4;
+    border: 1px solid rgba(255, 206, 156, 0.28);
+    border-radius: 999px;
+    padding: 7px 12px;
+    font-size: 11.5px;
+    letter-spacing: 0.02em;
+    font-family: inherit;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    cursor: pointer;
+    user-select: none;
+    transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+  }
+  .btn:hover { border-color: rgba(255, 214, 166, 0.55); }
+  .btn:active { transform: scale(0.94); background: rgba(255, 164, 118, 0.28); }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Interactive 3D ASCII pink tulip bouquet mosaic"></canvas>
+<div class="vignette"></div>
+<div class="controls">
+  <button class="btn" id="pauseBtn" type="button">Pause</button>
+  <button class="btn" id="replayBtn" type="button">Intro</button>
+  <button class="btn" id="speedBtn" type="button">1x</button>
+  <button class="btn" id="resetViewBtn" type="button">Reset</button>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const canvas = document.getElementById("c");
+  const ctx = canvas.getContext("2d", { alpha: false });
+
+  // Timing and camera constants
+  const INTRO_SECONDS = 4.0;
+  const LOOP_SECONDS = 11.0;
+  const TAU = Math.PI * 2;
+  const CAMERA_DISTANCE = 17.0;
+  const CAMERA_TILT = 19.0 * Math.PI / 180;
+  const TURN_ANGLE = 22.0 * Math.PI / 180;
+  const VIEW_WIDTH = 5.65;
+  const CENTER_HEIGHT = -0.45;
+  const KNOT = [0, -2.25, 0];
+
+  // Animation phase windows
+  const PAPER_TIMES = [0.00, 0.42];
+  const TULIP_TIMES = [0.14, 0.88];
+  const SPRAY_TIMES = [0.26, 0.92];
+  const RIBBON_TIMES = [0.62, 0.97];
+  const BLOOM_TIMES = [0.52, 1.00];
+  const ENTRY_DISTANCE = 8.5;
+  const ENTRY_FLIGHT = 0.52;
+  const ENTRY_DIP = 0.09;
+  const SWAY = 0.05;
+  const BREATH = 0.22;
+
+  // Dense bouquet layout
+  const TULIPS = [
+    [0.05, -1.05], [-1.00, -0.85], [0.98, -0.72], [-1.62, -0.15],
+    [1.56, -0.15], [-0.52, -0.20], [0.55, -0.15], [-1.14, 0.62],
+    [1.10, 0.66], [0.08, 0.62], [-0.46, 1.25], [0.62, 1.30]
+  ];
+  const TULIP_HEIGHT = 1.28;
+  const TULIP_WIDTH = 1.22;
+  const LEAF_COUNT = 22;
+  const SPRAY_COUNT = 38;
+  const BLOSSOMS_PER_SPRAY = 11;
+
+  // Petals and ambient dust
+  const PETAL_COUNT = 120;
+  const FALLING_PETALS = 26;
+  const VORTEX_TURNS = 1.6;
+  const VORTEX_ARMS = 3;
+  const VORTEX_FLIGHT = 0.52;
+  const DUST_COUNT = 80;
+
+  // Richer diamond-art color palette matching reference
+  const PETAL_PINK = [246, 112, 146];
+  const PETAL_DEEP = [196, 26, 78];
+  const PETAL_PALE = [255, 228, 222];
+  const PETAL_BASE = [242, 222, 168];
+  const STEM_COLOR = [110, 152, 68];
+  const LEAF_LIGHT = [118, 168, 66];
+  const LEAF_DARK = [18, 48, 22];
+  const TWIG_COLOR = [116, 138, 60];
+  const BLOSSOM_COLORS = [[255, 246, 224], [255, 238, 214], [238, 148, 168], [188, 198, 134]];
+  const PAPER_LIGHT = [244, 218, 182];
+  const PAPER_DARK = [128, 90, 62];
+  const RIBBON_LIGHT = [248, 166, 168];
+  const RIBBON_DARK = [164, 68, 82];
+  const SUN_COLOR = [255, 232, 196];
+  const SHADE_COLOR = [212, 168, 154];
+  const DUST_COLOR = "255,212,140";
+  const RAY_COLOR = [255, 182, 108];
+  const GLOW_COLOR = [255, 218, 148];
+  const ANTHER_COLOR = [84, 54, 34];
+  const PISTIL_COLOR = [224, 218, 132];
+
+  // Material IDs and ASCII token tiers
+  const TULIP_M = 1, STEM_M = 2, LEAF_M = 3, BLOSSOM_M = 4, PAPER_M = 5, RIBBON_M = 6, PETAL_M = 7;
+  const TOKENS = [
+    [" ", " ", " "],
+    ["(;)", "tulip()", "tulip{}bloom()"],
+    ["|;", "stem|", "stem()"],
+    [";,", "leaf;", "leaf()"],
+    ["*", "*o", "@*"],
+    [":;", "wrap=", "paper[]="],
+    ["=-", "bow()", "ribbon[]"],
+    ["~", "petal", "petal"]
+  ];
+
+  // Normalized key light coming from top-left
+  const KEY_RAW = [-0.66, 0.56, 0.50];
+  const KEY_LEN = Math.hypot(...KEY_RAW);
+  const KEY_LIGHT = KEY_RAW.map(v => v / KEY_LEN);
+
+  // Deterministic PRNG and math utilities
+  let seed = 7;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const randRange = (a, b) => a + (b - a) * rand();
+  const clamp = (x, a, b) => x < a ? a : (x > b ? b : x);
+  const smoothstep = (lo, hi, x) => {
+    const t = clamp((x - lo) / (hi - lo), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const norm3 = (v) => {
+    const l = Math.hypot(v[0], v[1], v[2]) || 1e-9;
+    return [v[0] / l, v[1] / l, v[2] / l];
+  };
+  const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const domeHeight = (x, z) => 1.55 - 0.24 * x * x - 0.62 * z;
+
+  function bezier(p, t) {
+    const u = 1 - t;
+    return [
+      u*u*u*p[0][0] + 3*u*u*t*p[1][0] + 3*u*t*t*p[2][0] + t*t*t*p[3][0],
+      u*u*u*p[0][1] + 3*u*u*t*p[1][1] + 3*u*t*t*p[2][1] + t*t*t*p[3][1],
+      u*u*u*p[0][2] + 3*u*u*t*p[1][2] + 3*u*t*t*p[2][2] + t*t*t*p[3][2]
+    ];
+  }
+
+  function flowerFrame(axis, spin) {
+    const ref = Math.abs(axis[1]) > 0.9 ? [0, 0, 1] : [0, 1, 0];
+    const side = norm3(cross(ref, axis));
+    const other = cross(side, axis);
+    const c = Math.cos(spin), s = Math.sin(spin);
+    return [
+      [c*side[0] + s*other[0], c*side[1] + s*other[1], c*side[2] + s*other[2]],
+      axis,
+      [c*other[0] - s*side[0], c*other[1] - s*side[1], c*other[2] - s*side[2]]
+    ];
+  }
+  const applyFrame = (v, f) => [
+    v[0]*f[0][0] + v[1]*f[1][0] + v[2]*f[2][0],
+    v[0]*f[0][1] + v[1]*f[1][1] + v[2]*f[2][1],
+    v[0]*f[0][2] + v[1]*f[1][2] + v[2]*f[2][2]
+  ];
+
+  // Bouquet 3D point cloud storage
+  const pts = [];
+  const items = [];
+  const addItem = (kind, delay = 0, heading = [0, 1, 0]) => {
+    const idx = items.length;
+    items.push({ kind, delay, heading: norm3(heading), phase: randRange(0, TAU) });
+    return idx;
+  };
+  const addPt = (item, mat, ox, oy, oz, lx, ly, lz, dx, dy, dz, nx, ny, nz, col, arrive = 0) => {
+    pts.push({
+      item, mat, ox, oy, oz, lx, ly, lz, dx, dy, dz, nx, ny, nz,
+      r: col[0], g: col[1], b: col[2], arrive,
+      bend: (mat >= TULIP_M && mat <= BLOSSOM_M) ? Math.pow(clamp(oy / 4.0, 0, 1.3), 2) : 0
+    });
+  };
+
+  function buildPaper() {
+    const it = addItem(PAPER_M, 0);
+    for (let layer = 0; layer < 2; layer++) {
+      const corners = layer === 0 ? 5 : 7;
+      const turn = layer === 0 ? 0.5 : 0.1;
+      const na = 88, ns = 58;
+      for (let i = 0; i < ns; i++) {
+        const s = i / (ns - 1);
+        for (let j = 0; j < na; j++) {
+          const a = -Math.PI + (j / na) * TAU;
+          const side = Math.abs(a) / Math.PI;
+          if (layer === 1 && side > 0.62 && s < 0.80) continue;
+          const wedge = Math.abs((((a / TAU) * corners + turn) % 1 + 1) % 1 * 2 - 1);
+          const limit = 0.35 + 0.50 * smoothstep(0, 0.55, side) + 0.10 * smoothstep(0.5, 1, side);
+          const q = s * (limit + 0.13 * wedge * smoothstep(0.05, 0.3, side) - 0.05 * layer);
+          const fold = Math.sin(a * 9 + 1.4 * layer) + 0.5 * Math.sin(a * 16 + 2.0);
+          const lip = smoothstep(0.80, 1, s) * (1 - smoothstep(0.35, 0.75, side));
+          let r = 0.30 + 2.38 * Math.pow(q, 0.80) + 0.10 * layer * smoothstep(0.1, 0.5, q) + 0.14 * lip;
+          r += 0.055 * fold * smoothstep(0, 0.2, q) * (1 - 0.6 * q);
+          const y = 5.0 * q - 0.16 * lip * lip;
+          const x = r * Math.sin(a), z = r * Math.cos(a);
+          const tone = clamp(0.62 + 0.20 * fold * (1 - 0.6 * q) + 0.12 * s - 0.40 * Math.exp(-((q / 0.07) ** 2)), 0, 1);
+          let col = mix3(PAPER_DARK, PAPER_LIGHT, tone);
+          // Warm crisp rim highlight along flared paper edge
+          col = mix3(col, [255, 246, 222], 0.90 * smoothstep(0.968, 0.992, s));
+          const n = norm3([Math.sin(a), -0.32, Math.cos(a)]);
+          addPt(it, PAPER_M, x, y, z, 0,0,0, 0,0,0, n[0], n[1], n[2], col, 0.15 + 0.85 * q);
+        }
+      }
+    }
+    // Lower skirt under the bow knot
+    const na = 58, ns = 28;
+    for (let i = 0; i < ns; i++) {
+      const s = i / (ns - 1);
+      for (let j = 0; j < na; j++) {
+        const a = (j / na) * TAU;
+        if (Math.cos(a) <= -0.55) continue;
+        const fold = Math.sin(a * 7) + 0.5 * Math.sin(a * 12 + 1.0);
+        const r = (0.30 + 0.74 * Math.sin((Math.PI / 2) * Math.pow(s, 0.8))) * (1 + 0.10 * fold * (1 - 0.4 * s));
+        const tone = clamp(0.55 + 0.28 * fold + 0.15 * s, 0, 1);
+        const n = norm3([Math.sin(a), 0.35, Math.cos(a)]);
+        addPt(it, PAPER_M, r * Math.sin(a), -1.78 * s + 0.05 * fold * s, r * Math.cos(a), 0,0,0, 0,0,0, n[0], n[1], n[2], mix3(PAPER_DARK, PAPER_LIGHT, tone), 0.45 * s);
+      }
+    }
+  }
+
+  function buildRibbon() {
+    const it = addItem(RIBBON_M, 0);
+    for (let i = 0; i < 8; i++) {
+      const h = -1 + (2 * i) / 7;
+      for (let j = 0; j < 34; j++) {
+        const a = (j / 34) * TAU;
+        const tone = clamp(0.58 + 0.32 * Math.cos(h * 7), 0, 1);
+        const arr = 0.30 * Math.abs((((a - Math.PI) % TAU + TAU) % TAU) / Math.PI - 1);
+        addPt(it, RIBBON_M, 0,0,0, 0.41 * Math.sin(a), 0.14 * h, 0.41 * Math.cos(a), 0,0,0, Math.sin(a), 0, Math.cos(a), mix3(RIBBON_DARK, RIBBON_LIGHT, tone), arr);
+      }
+    }
+    const front = [0, 0.02, 0.47];
+    for (const sign of [-1, 1]) {
+      const loop = [[0,0,0], [sign*1.28, 0.98, 0.20], [sign*1.78, -0.72, 0.34], [0,0,0.10]];
+      const tail = [[0,0,0.05], [sign*0.35, -0.50, 0.42], [sign*0.52, -1.18, 0.75], [sign*1.08, -2.08, 0.80]];
+      for (const [ctrl, width, steps] of [[loop, 0.16, 40], [tail, 0.17, 34]]) {
+        for (let i = 0; i < steps; i++) {
+          const t = i / (steps - 1);
+          const c = bezier(ctrl, t);
+          const c2 = bezier(ctrl, Math.min(1, t + 0.02));
+          const tan = norm3([c2[0]-c[0], c2[1]-c[1], c2[2]-c[2]]);
+          const flat = norm3(cross(tan, [0, 0, 1]));
+          const across = norm3([0.8*flat[0], 0.8*flat[1], 0.8*flat[2] + 0.5]);
+          const w = width * (0.38 + 0.62 * smoothstep(0, 0.2, t));
+          for (let j = -3; j <= 3; j++) {
+            const v = j / 3;
+            const tone = clamp(0.54 + 0.36 * Math.sin(9 * t + sign) + 0.25 * Math.pow(Math.abs(v), 4), 0, 1);
+            addPt(it, RIBBON_M, 0,0,0,
+              front[0] + c[0] + across[0]*w*v,
+              front[1] + c[1] + across[1]*w*v,
+              front[2] + c[2] + across[2]*w*v,
+              0,0,0, 0, 0.2, 0.98, mix3(RIBBON_DARK, RIBBON_LIGHT, tone), 0.32 + 0.68 * t);
+          }
+        }
+      }
+    }
+    for (let i = 0; i < 85; i++) {
+      const n = norm3([randRange(-1,1), randRange(-1,1), randRange(-1,1)]);
+      addPt(it, RIBBON_M, 0,0,0, front[0] + n[0]*0.16, front[1] + n[1]*0.15, front[2] + 0.08 + n[2]*0.10, 0,0,0, n[0], n[1], n[2], RIBBON_LIGHT, 0.28);
+    }
+  }
+
+  function addStem(it, endWorld, radius, col) {
+    const end = [endWorld[0] - KNOT[0], endWorld[1] - KNOT[1], endWorld[2] - KNOT[2]];
+    const ctrl = [[0,0,0], [end[0]*0.15, end[1]*0.35, end[2]*0.15], [end[0]*0.75, end[1]*0.68, end[2]*0.75], end];
+    const n = 28;
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1);
+      const p = bezier(ctrl, t);
+      const ring = radius > 0.03 ? 6 : 1;
+      for (let j = 0; j < ring; j++) {
+        const a = (j / ring) * TAU;
+        addPt(it, STEM_M, p[0] + Math.cos(a)*radius, p[1], p[2] + Math.sin(a)*radius, 0,0,0, 0,0,0, Math.cos(a), 0.2, Math.sin(a), col, 0);
+      }
+    }
+    return ctrl;
+  }
+
+  function buildTulip(k, base) {
+    const it = addItem(TULIP_M, k / (TULIPS.length - 1), [base[0]-KNOT[0], base[1]-KNOT[1], base[2]-KNOT[2]]);
+    const size = randRange(0.90, 1.12);
+    const deep = randRange(0, 0.55);
+    const loose = randRange(0.35, 1.0);
+    const ctrl = addStem(it, base, 0.062, STEM_COLOR);
+    const end = bezier(ctrl, 1);
+    const prev = bezier(ctrl, 0.85);
+    const rawAxis = norm3([end[0]-prev[0], end[1]-prev[1], end[2]-prev[2]]);
+    const axis = norm3([rawAxis[0] + randRange(-0.18,0.18), rawAxis[1] + randRange(-0.1,0.15), rawAxis[2] + randRange(-0.18,0.18) + 0.14]);
+    const frame = flowerFrame(axis, randRange(0, TAU));
+
+    const profClosed = [0.04, 0.26, 0.36, 0.28, 0.09];
+    const profOpen = profClosed.map((v, idx) => v + loose * ([0.04, 0.30, 0.44, 0.42, 0.36][idx] - v));
+    const sampleProf = (prof, s) => {
+      const f = s * 4;
+      const i = Math.min(3, Math.floor(f));
+      return prof[i] + (prof[i+1] - prof[i]) * (f - i);
+    };
+
+    const ns = 20, nu = 15;
+    for (let petal = 0; petal < 6; petal++) {
+      const outer = petal % 2 === 0;
+      const turn = randRange(-0.1, 0.1);
+      const tall = randRange(0.93, 1.06);
+      const lean = randRange(-0.03, 0.05);
+      const wave = randRange(0, TAU);
+      for (let is = 0; is < ns; is++) {
+        const s = is / (ns - 1);
+        const outline = Math.pow(Math.sin(Math.PI * (0.15 + 0.62 * s)), 0.65) * Math.pow(1 - Math.pow(s, 6), 0.55);
+        for (let iu = 0; iu < nu; iu++) {
+          const u = -1 + (2 * iu) / (nu - 1);
+          const angle = TAU * petal / 6 + turn + (62 * Math.PI / 180) * outline * u;
+          const ca = Math.cos(angle), sa = Math.sin(angle);
+
+          let rc = sampleProf(profClosed, s) * TULIP_WIDTH * ((outer ? 1.07 : 0.90) + 0.06*u - 0.07*u*u);
+          rc += 0.02 * Math.exp(-((u/0.1)**2)) * Math.sin(Math.PI*s) + 0.01 * Math.cos(u*11) * Math.sin(Math.PI*s);
+          const hc = TULIP_HEIGHT * tall * s * (outer ? 1.0 : 1.04);
+
+          let ro = sampleProf(profOpen, s) * TULIP_WIDTH * ((outer ? 1.07 : 0.90) + 0.06*u - 0.07*u*u);
+          ro += lean*loose*s*s + 0.02 * Math.exp(-((u/0.1)**2)) * Math.sin(Math.PI*s) + (0.05*loose*(1-u*u))*Math.pow(s, 5);
+          const ho = TULIP_HEIGHT * tall * s * (outer ? 1.0 : 1.04) - 0.035*loose*Math.pow(s, 6);
+
+          const lc = applyFrame([rc*ca*size, hc*size, rc*sa*size], frame);
+          const lo = applyFrame([ro*ca*size, ho*size, ro*sa*size], frame);
+          const n = norm3(applyFrame([ca, 0.25, sa], frame));
+
+          const border = 0.70 + 0.07*Math.sin(17*s+wave) - 0.30*smoothstep(0.55, 1, s);
+          const flame = smoothstep(border + 0.2, border - 0.22, Math.abs(u));
+          let col = mix3(PETAL_PALE, PETAL_PINK, flame * (0.55 + 0.45 * smoothstep(1, 0.6, s)));
+          const heart = Math.exp(-((u / (0.48 - 0.22*s))**2)) * smoothstep(0.98, 0.40, s);
+          col = mix3(col, PETAL_DEEP, clamp(0.76*heart + deep*0.48*flame, 0, 1));
+          const vein = Math.pow(0.5 + 0.5*Math.cos(u*14*(1-0.2*s)), 3);
+          col = mix3(col, PETAL_DEEP, 0.32 * vein * flame);
+          col = mix3(col, PETAL_BASE, 0.85 * smoothstep(0.22, 0.02, s));
+          if (!outer) {
+            const dim = 0.90 - 0.36 * smoothstep(0.35, 0.95, Math.abs(u)) * smoothstep(0.98, 0.70, s);
+            col = [col[0]*dim, col[1]*dim, col[2]*dim];
+          }
+          addPt(it, TULIP_M, end[0], end[1], end[2], lc[0], lc[1], lc[2], lo[0]-lc[0], lo[1]-lc[1], lo[2]-lc[2], n[0], n[1], n[2], col, 0);
+        }
+      }
+    }
+    // Inner stamens and pistil
+    for (let j = 0; j < 7; j++) {
+      const r = j === 6 ? 0 : 0.14;
+      const tall = j === 6 ? 0.48 : 0.52;
+      const lp = applyFrame([Math.cos(TAU*j/6)*r*size, tall*size, Math.sin(TAU*j/6)*r*size], frame);
+      addPt(it, STEM_M, end[0], end[1], end[2], lp[0], lp[1], lp[2], 0,0,0, axis[0], axis[1], axis[2], j === 6 ? PISTIL_COLOR : ANTHER_COLOR, 0);
+    }
+  }
+
+  function buildLeaf(k) {
+    const az = TAU * k * 0.618;
+    const reach = randRange(0.7, 1.75);
+    const x = reach * Math.sin(az), z = reach * Math.cos(az) * 0.8;
+    const end = [x, domeHeight(x, z) - randRange(0, 0.55) - KNOT[1], z];
+    const it = addItem(LEAF_M, k / LEAF_COUNT, end);
+    const ctrl = [[0,0,0], [end[0]*0.2, end[1]*0.35, end[2]*0.2], [end[0]*0.6, end[1]*0.75, end[2]*0.6], end];
+    const out = norm3([x, 0, z]);
+    const side = norm3(cross([0,1,0], out));
+    for (let i = 0; i < 24; i++) {
+      const t = i / 23;
+      const p = bezier(ctrl, t);
+      const w = randRange(0.19, 0.28) * Math.pow(Math.sin(Math.PI * Math.pow(t, 1.5)), 0.8);
+      for (let j = -3; j <= 3; j++) {
+        const v = j / 3;
+        const tone = clamp(0.18 + 0.64*t - 0.32*Math.exp(-((v/0.16)**2)) + 0.14*Math.cos(v*16), 0, 1);
+        addPt(it, LEAF_M, p[0] + side[0]*w*v + out[0]*0.1*v*v, p[1] + side[1]*w*v, p[2] + side[2]*w*v + out[2]*0.1*v*v, 0,0,0, 0,0,0, out[0], 0.4, out[2], mix3(LEAF_DARK, LEAF_LIGHT, tone), 0);
+      }
+    }
+  }
+
+  function buildSpray(k) {
+    const az = TAU * k * 0.618;
+    const reach = 1.88 * Math.sqrt((k + 0.5) / SPRAY_COUNT);
+    let x = reach * Math.sin(az);
+    const z = reach * Math.cos(az) * (Math.cos(az) > 0 ? 0.55 : 0.85);
+    if (z > 0) x *= 0.82;
+    const lift = z < -0.3 ? 0.78 + 0.35*rand() : 0.30*rand() + 0.44;
+    const endWorld = [x, domeHeight(x, z) + lift, z];
+    const it = addItem(BLOSSOM_M, k / SPRAY_COUNT, [endWorld[0]-KNOT[0], endWorld[1]-KNOT[1], endWorld[2]-KNOT[2]]);
+    const ctrl = addStem(it, endWorld, 0.015, TWIG_COLOR);
+    const col = BLOSSOM_COLORS[Math.floor(rand() * BLOSSOM_COLORS.length)];
+    for (let j = 0; j < BLOSSOMS_PER_SPRAY; j++) {
+      const root = bezier(ctrl, randRange(0.78, 0.99));
+      const dir = norm3([randRange(-1,1), randRange(-0.2, 1.5), randRange(-1,1)]);
+      const len = randRange(0.16, 0.44);
+      const tip = [root[0]+dir[0]*len, root[1]+dir[1]*len, root[2]+dir[2]*len];
+      for (let m = 0; m < 5; m++) {
+        const n = norm3([randRange(-1,1), randRange(-1,1), randRange(-1,1)]);
+        const rr = randRange(0.032, 0.062);
+        addPt(it, BLOSSOM_M, tip[0]+n[0]*rr, tip[1]+n[1]*rr, tip[2]+n[2]*rr, 0,0,0, 0,0,0, n[0], n[1], n[2], col, 0);
+      }
+    }
+  }
+
+  buildPaper();
+  buildRibbon();
+  TULIPS.forEach((p, k) => buildTulip(k, [p[0], domeHeight(p[0], p[1]), p[1]]));
+  for (let k = 0; k < LEAF_COUNT; k++) buildLeaf(k);
+  for (let k = 0; k < SPRAY_COUNT; k++) buildSpray(k);
+
+  // Swirling intro vortex & falling multi-cell diamond petals
+  const petals = [];
+  for (let i = 0; i < PETAL_COUNT; i++) {
+    const side = i % 2 === 0 ? 1 : -1;
+    petals.push({
+      size: randRange(0.19, 0.31),
+      drift: randRange(0, TAU),
+      launch: rand() * (1 - VORTEX_FLIGHT),
+      around: TAU * (i % VORTEX_ARMS) / VORTEX_ARMS + randRange(-0.16, 0.16),
+      spread: randRange(0.92, 1.14),
+      start: (i * 0.618) % 1,
+      home: side * Math.pow(randRange(0.22, 1), 0.6) * VIEW_WIDTH * 0.56,
+      depth: i % 4 === 0 ? 2.7 : -3.2,
+      shade: randRange(0.84, 1.08),
+      shape: i % 3
+    });
+  }
+
+  // Floating golden dust motes
+  const dust = [];
+  for (let i = 0; i < DUST_COUNT; i++) {
+    dust.push({
+      x: rand(), y: rand(), offset: rand(), glow: rand(),
+      speed: 1 + (i % 2), ch: [".", "+", "*"][i % 3]
+    });
+  }
+
+  // Z-buffer & mosaic cell accumulators
+  let W = 0, H = 0, cols = 0, rows = 0, cellW = 7, cellH = 8, focal = 1, fontPx = 10;
+  let zBuf = new Float32Array(0);
+  let mBuf = new Int8Array(0);
+  let rBuf = new Float32Array(0);
+  let gBuf = new Float32Array(0);
+  let bBuf = new Float32Array(0);
+  let cBuf = new Uint8Array(0);
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.floor(window.innerWidth * dpr);
+    H = Math.floor(window.innerHeight * dpr);
+    canvas.width = W;
+    canvas.height = H;
+
+    // Fine cell size so the mosaic feels tight and crisp like diamond art
+    fontPx = Math.max(7, Math.round(Math.min(W, H) / 86));
+    cellH = Math.max(6, Math.round(fontPx * 1.02));
+    cellW = Math.max(6, Math.round(fontPx * 0.86));
+    cols = Math.ceil(W / cellW);
+    rows = Math.ceil(H / cellH);
+    const total = cols * rows;
+    zBuf = new Float32Array(total);
+    mBuf = new Int8Array(total);
+    rBuf = new Float32Array(total);
+    gBuf = new Float32Array(total);
+    bBuf = new Float32Array(total);
+    cBuf = new Uint8Array(total);
+
+    const effW = Math.min(W, H * (1080 / 1920) * 1.15);
+    focal = effW * CAMERA_DISTANCE / VIEW_WIDTH;
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  // Touch / pointer orbit controls with smooth spring return
+  let dragYaw = 0, dragPitch = 0, targetYaw = 0, targetPitch = 0;
+  let pointerActive = false, lastX = 0, lastY = 0;
+  canvas.addEventListener("pointerdown", (e) => {
+    pointerActive = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (!pointerActive) return;
+    targetYaw = clamp(targetYaw + (e.clientX - lastX) * 0.008, -1.1, 1.1);
+    targetPitch = clamp(targetPitch + (e.clientY - lastY) * 0.006, -0.45, 0.45);
+    lastX = e.clientX;
+    lastY = e.clientY;
+  });
+  window.addEventListener("pointerup", () => { pointerActive = false; });
+
+  // Playback controls
+  let seconds = 0, paused = false, speed = 1;
+  const pauseBtn = document.getElementById("pauseBtn");
+  const replayBtn = document.getElementById("replayBtn");
+  const speedBtn = document.getElementById("speedBtn");
+  const resetViewBtn = document.getElementById("resetViewBtn");
+
+  pauseBtn.addEventListener("click", () => {
+    paused = !paused;
+    pauseBtn.textContent = paused ? "Play" : "Pause";
+  });
+  replayBtn.addEventListener("click", () => { seconds = 0; paused = false; pauseBtn.textContent = "Pause"; });
+  speedBtn.addEventListener("click", () => {
+    speed = speed === 1 ? 1.5 : (speed === 1.5 ? 0.5 : 1);
+    speedBtn.textContent = speed + "x";
+  });
+  resetViewBtn.addEventListener("click", () => { targetYaw = 0; targetPitch = 0; });
+
+  // Main render loop
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min((now - last) / 1000, 0.1);
+    last = now;
+    if (!paused) seconds += dt * speed;
+
+    if (!pointerActive) {
+      targetYaw *= Math.pow(0.25, dt);
+      targetPitch *= Math.pow(0.25, dt);
+    }
+    dragYaw += (targetYaw - dragYaw) * (1 - Math.exp(-10 * dt));
+    dragPitch += (targetPitch - dragPitch) * (1 - Math.exp(-10 * dt));
+
+    const phase = TAU * (seconds - INTRO_SECONDS) / LOOP_SECONDS;
+    const t = Math.min(INTRO_SECONDS > 0 ? seconds / INTRO_SECONDS : 1, 1);
+
+    // 1. Dark warm background (#070505) + soft diagonal golden sunset rays from top-left
+    ctx.fillStyle = "#070505";
+    ctx.fillRect(0, 0, W, H);
+
+    const rayAlpha = 0.24 * smoothstep(0.12, 0.92, t);
+    if (rayAlpha > 0.004) {
+      const grad = ctx.createRadialGradient(W * 0.22, H * 0.16, W * 0.02, W * 0.45, H * 0.42, Math.max(W, H) * 0.85);
+      grad.addColorStop(0, `rgba(255,198,130,${(rayAlpha * 0.72).toFixed(3)})`);
+      grad.addColorStop(0.45, `rgba(255,172,102,${(rayAlpha * 0.22).toFixed(3)})`);
+      grad.addColorStop(1, "rgba(7,5,5,0)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.save();
+      ctx.translate(-W * 0.18, -H * 0.14);
+      for (let i = 0; i < 6; i++) {
+        const ang = 0.36 + i * 0.13 + 0.03 * Math.sin(phase + i);
+        ctx.save();
+        ctx.rotate(ang);
+        const rw = Math.max(W, H) * 1.55;
+        const rh = 48 + 22 * Math.sin(phase * 1.2 + i * 1.9);
+        const beamGrad = ctx.createLinearGradient(0, -rh * 0.5, 0, rh * 0.5);
+        beamGrad.addColorStop(0, "rgba(255,182,108,0)");
+        beamGrad.addColorStop(0.5, `rgba(${RAY_COLOR[0]},${RAY_COLOR[1]},${RAY_COLOR[2]},${(rayAlpha * 0.16).toFixed(3)})`);
+        beamGrad.addColorStop(1, "rgba(255,182,108,0)");
+        ctx.fillStyle = beamGrad;
+        ctx.fillRect(0, -rh * 0.5, rw, rh);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // 2. Camera rotation matrix
+    const yaw = TURN_ANGLE * Math.sin(phase) + dragYaw;
+    const tilt = CAMERA_TILT + dragPitch;
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    const cx = Math.cos(tilt), sx = Math.sin(tilt);
+
+    // 3. Per-item growth, entry glide, sway, and breathing bloom
+    const itemState = items.map(it => {
+      const span = it.kind === PAPER_M ? PAPER_TIMES :
+                   it.kind === RIBBON_M ? RIBBON_TIMES :
+                   it.kind === BLOSSOM_M ? SPRAY_TIMES : TULIP_TIMES;
+      const isPlant = it.kind === TULIP_M || it.kind === LEAF_M || it.kind === BLOSSOM_M;
+      const len = (isPlant ? ENTRY_FLIGHT : 1) * (span[1] - span[0]);
+      const begin = span[0] + it.delay * (span[1] - span[0] - len);
+      let grow = clamp((t - begin) / len, 0, 1);
+      const glide = isPlant ? Math.pow(1 - grow, 2.4) : 0;
+      const dip = isPlant ? ENTRY_DIP * Math.pow(Math.sin(Math.PI * clamp((grow - 0.62) / 0.38, 0, 1)), 2) : 0;
+      const mag = ENTRY_DISTANCE * glide - dip;
+      const ex = it.heading[0] * mag + 0.16 * glide * Math.sin(5 * grow + it.phase);
+      const ey = it.heading[1] * mag;
+      const ez = it.heading[2] * mag;
+      if (isPlant) grow = grow > 0 ? 1 : 0;
+      else if (it.kind === PAPER_M) grow = smoothstep(0, 1, grow);
+
+      const late = BLOOM_TIMES[0] + 0.35 * it.delay * (BLOOM_TIMES[1] - BLOOM_TIMES[0]);
+      let bloom = smoothstep(0, 1, (t - late) / (0.65 * (BLOOM_TIMES[1] - BLOOM_TIMES[0])));
+      bloom *= 1 - BREATH * (0.5 - 0.5 * Math.cos(phase + it.phase * 0.3));
+      const swx = SWAY * Math.sin(2 * phase + it.phase) * (1 - glide);
+      const swz = SWAY * Math.cos(phase + it.phase) * (1 - glide);
+      return { grow, bloom, ex, ey, ez, swx, swz, isPaper: it.kind === PAPER_M };
+    });
+
+    const bloomAvg = items.filter(i => i.kind === TULIP_M).reduce((s, _, idx) => s + itemState[idx + 2].bloom, 0) / TULIPS.length;
+
+    // 4. Clear buffers
+    zBuf.fill(1e9);
+    mBuf.fill(0);
+    rBuf.fill(0); gBuf.fill(0); bBuf.fill(0); cBuf.fill(0);
+
+    const halfW = W / 2, halfH = H / 2;
+    const sunShift = 0.85 * Math.sin(phase);
+    const brightIntro = 0.55 + 0.45 * smoothstep(0, 0.7, t);
+
+    const writeCell = (col, row, depth, mat, fr, fg, fb) => {
+      if (col < 0 || col >= cols || row < 0 || row >= rows) return;
+      const idx = row * cols + col;
+      if (depth > zBuf[idx] + 0.048) return;
+      if (depth < zBuf[idx]) {
+        zBuf[idx] = depth;
+        mBuf[idx] = mat;
+        rBuf[idx] = fr; gBuf[idx] = fg; bBuf[idx] = fb; cBuf[idx] = 1;
+      } else {
+        const cnt = cBuf[idx];
+        rBuf[idx] = (rBuf[idx] * cnt + fr) / (cnt + 1);
+        gBuf[idx] = (gBuf[idx] * cnt + fg) / (cnt + 1);
+        bBuf[idx] = (bBuf[idx] * cnt + fb) / (cnt + 1);
+        cBuf[idx] = cnt + 1;
+      }
+    };
+
+    const splat = (wx, wy, wz, nx, ny, nz, rr, gg, bb, mat, fresh) => {
+      const rx = cy * wx + sy * wz;
+      const rz0 = -sy * wx + cy * wz;
+      const ry = cx * wy - sx * rz0;
+      const rz = sx * wy + cx * rz0;
+
+      const depth = CAMERA_DISTANCE - rz;
+      if (depth <= 1.0) return;
+      const scale = focal / depth;
+      const px = halfW + scale * rx;
+      const py = halfH - scale * (ry - CENTER_HEIGHT);
+      const col = Math.floor(px / cellW);
+      const row = Math.floor(py / cellH);
+      if (col < 0 || col >= cols || row < 0 || row >= rows) return;
+
+      const rnx = cy * nx + sy * nz;
+      const rnz0 = -sy * nx + cy * nz;
+      const rny = cx * ny - sx * rnz0;
+      let rnz = sx * ny + cx * rnz0;
+      if (rnz < 0) rnz = -rnz;
+
+      const diff = Math.max((rnx * KEY_LIGHT[0] + rny * KEY_LIGHT[1] + rnz * KEY_LIGHT[2] + 0.30) / 1.30, 0);
+      const rim = Math.pow(clamp(1 - rnz, 0, 1), 2.3) * (mat === TULIP_M || mat === RIBBON_M ? 0.34 : 0.12);
+      const across = rx * 0.80 + ry * 0.60 - rz * 0.25 + sunShift;
+      const sun = smoothstep(-0.35, 0.35, Math.sin(across * 1.5 + 0.9) + 0.45);
+      const amb = mat === BLOSSOM_M ? 0.66 : (mat === PETAL_M ? 0.62 : 0.44);
+      const light = (amb + (1.08 - amb) * diff + rim) * (1 - 0.30 * (1 - sun)) * 1.36 * brightIntro;
+      const tint = mix3(SHADE_COLOR, SUN_COLOR, sun);
+
+      const spec = mat === RIBBON_M ? Math.pow(Math.max(0, rnz), 12) * 28 * sun : 0;
+      const fr = rr * light * (tint[0] / 255) + GLOW_COLOR[0] * fresh + spec;
+      const fg = gg * light * (tint[1] / 255) + GLOW_COLOR[1] * fresh + spec;
+      const fb = bb * light * (tint[2] / 255) + GLOW_COLOR[2] * fresh + spec;
+
+      writeCell(col, row, depth, mat, fr, fg, fb);
+    };
+
+    // Rasterize bouquet geometry
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const st = itemState[p.item];
+      if (t < 1 && (st.grow <= 0 || p.arrive > 1.25 * st.grow)) continue;
+      const spread = (t < 1 && st.isPaper) ? (0.30 + 0.70 * st.grow) : 1;
+      const wx = KNOT[0] + p.ox * spread + p.lx + p.dx * st.bloom + st.swx * p.bend + (t < 1 ? st.ex : 0);
+      const wy = KNOT[1] + p.oy + p.ly + p.dy * st.bloom + (t < 1 ? st.ey : 0);
+      const wz = KNOT[2] + p.oz * spread + p.lz + p.dz * st.bloom + st.swz * p.bend + (t < 1 ? st.ez : 0);
+      let fresh = 0;
+      if (t < 1) {
+        if (st.isPaper) fresh = 0.92 * Math.exp(-(1.25 * st.grow - p.arrive) / 0.07) * smoothstep(1, 0.8, st.grow);
+        else if (p.mat === TULIP_M) fresh = 0.70 * st.bloom * (1 - st.bloom) * smoothstep(1, 0.85, t);
+      }
+      splat(wx, wy, wz, p.nx, p.ny, p.nz, p.r, p.g, p.b, p.mat, fresh);
+    }
+
+    // Rasterize swirling/falling petals as multi-cell diamond/pixel-art clusters (3-6 cells)
+    const pCount = t < 1 ? PETAL_COUNT : FALLING_PETALS;
+    for (let i = 0; i < pCount; i++) {
+      const pt = petals[i];
+      const fall = (pt.start + phase / TAU) % 1;
+      let px = pt.home + 0.42 * Math.sin(phase + pt.drift);
+      let py = 5.7 - 11.6 * fall;
+      let pz = pt.depth;
+      let sz = pt.size * smoothstep(0, 0.03, fall) * smoothstep(1, 0.97, fall);
+      if (t < 1) {
+        const p = clamp((t - pt.launch) / VORTEX_FLIGHT, 0, 1);
+        const orbit = pt.around + TAU * VORTEX_TURNS * Math.pow(p, 0.85);
+        const rad = pt.spread * (1.30 + 2.30 * Math.pow(p, 0.75));
+        const h = -5.4 + 11.6 * Math.pow(p, 1.15);
+        const sw = [rad * Math.sin(orbit), h * Math.cos(CAMERA_TILT) - rad * Math.cos(orbit) * Math.sin(CAMERA_TILT), h * Math.sin(CAMERA_TILT) + rad * Math.cos(orbit) * Math.cos(CAMERA_TILT)];
+        const settle = i < FALLING_PETALS ? smoothstep(0.50, 1, t) : 0;
+        px = sw[0] + (px - sw[0]) * settle;
+        py = sw[1] + (py - sw[1]) * settle;
+        pz = sw[2] + (pz - sw[2]) * settle;
+        sz = sz * settle + pt.size * smoothstep(0, 0.08, p) * smoothstep(1, 0.94, p) * (1 - settle);
+      }
+      if (sz < 0.025) continue;
+
+      const rx = cy * px + sy * pz;
+      const rz0 = -sy * px + cy * pz;
+      const ry = cx * py - sx * rz0;
+      const rz = sx * py + cx * rz0;
+      const depth = CAMERA_DISTANCE - rz;
+      if (depth <= 1.0) continue;
+
+      const scale = focal / depth;
+      const col = Math.floor((halfW + scale * rx) / cellW);
+      const row = Math.floor((halfH - scale * (ry - CENTER_HEIGHT)) / cellH);
+      const fresh = 0.14 * (1 - smoothstep(0.6, 1, t));
+      const baseR = PETAL_PINK[0] * pt.shade * brightIntro + GLOW_COLOR[0] * fresh;
+      const baseG = PETAL_PINK[1] * pt.shade * brightIntro + GLOW_COLOR[1] * fresh;
+      const baseB = PETAL_PINK[2] * pt.shade * brightIntro + GLOW_COLOR[2] * fresh;
+
+      // Multi-cell cluster pattern
+      const offsets = pt.shape === 0
+        ? [[0,0],[1,0],[0,1],[1,1],[-1,0],[0,-1]]
+        : pt.shape === 1
+          ? [[0,0],[1,0],[-1,0],[0,1],[0,-1]]
+          : [[0,0],[1,0],[0,1],[1,1]];
+      for (let m = 0; m < offsets.length; m++) {
+        const shade = m === 0 ? 1.12 : (m % 2 === 0 ? 0.92 : 0.78);
+        writeCell(col + offsets[m][0], row + offsets[m][1], depth, PETAL_M, baseR * shade, baseG * shade, baseB * shade);
+      }
+    }
+
+    // 5. Render full cell-fill mosaic (CELL_FILL style) with contact occlusion & soft edge separation
+    ctx.font = `bold ${fontPx}px "JetBrains Mono", "Consolas", "Courier New", monospace`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    let letters = 0;
+    const cellFillW = Math.max(1, cellW - 1);
+    const cellFillH = Math.max(1, cellH - 1);
+
+    for (let r = 0; r < rows; r++) {
+      const y = r * cellH;
+      const rowOff = r * cols;
+      for (let c = 0; c < cols; c++) {
+        const idx = rowOff + c;
+        const mat = mBuf[idx];
+        if (!mat) continue;
+
+        // Compute contact occlusion / edge separation from neighboring depths & materials
+        const z = zBuf[idx];
+        let occ = 1.0;
+        if (c > 0) {
+          const n = idx - 1;
+          if (!mBuf[n]) occ -= 0.14;
+          else if (zBuf[n] < z - 0.16) occ -= 0.22;
+          else if (mBuf[n] !== mat) occ -= 0.10;
+        }
+        if (c < cols - 1) {
+          const n = idx + 1;
+          if (!mBuf[n]) occ -= 0.14;
+          else if (zBuf[n] < z - 0.16) occ -= 0.22;
+          else if (mBuf[n] !== mat) occ -= 0.10;
+        }
+        if (r > 0) {
+          const n = idx - cols;
+          if (!mBuf[n]) occ -= 0.12;
+          else if (zBuf[n] < z - 0.16) occ -= 0.20;
+          else if (mBuf[n] !== mat) occ -= 0.08;
+        }
+        if (r < rows - 1) {
+          const n = idx + cols;
+          if (!mBuf[n]) occ -= 0.12;
+          else if (zBuf[n] < z - 0.16) occ -= 0.20;
+          else if (mBuf[n] !== mat) occ -= 0.08;
+        }
+        occ = clamp(occ, 0.36, 1.0);
+
+        const peak = Math.max(rBuf[idx], gBuf[idx], bBuf[idx], 255);
+        const k = (255 / peak) * occ;
+        const rr = clamp(rBuf[idx] * k, 0, 255);
+        const gg = clamp(gBuf[idx] * k, 0, 255);
+        const bb = clamp(bBuf[idx] * k, 0, 255);
+        const lum = 0.30 * rr + 0.59 * gg + 0.11 * bb;
+        if (lum < 8) continue;
+
+        // CELL_FILL tinted mosaic square (0.50–0.58 intensity with crisp 1px grid gap)
+        const fillScale = mat === PAPER_M ? 0.52 : 0.56;
+        ctx.fillStyle = `rgb(${(rr * fillScale)|0},${(gg * fillScale)|0},${(bb * fillScale)|0})`;
+        ctx.fillRect(c * cellW, y, cellFillW, cellFillH);
+
+        // Brighter ASCII/token glyph centered on top of the tinted cell
+        const tier = (lum > 56 ? 1 : 0) + (lum > 124 ? 1 : 0);
+        const tok = TOKENS[mat][tier];
+        const ch = tok[(c + 5 * r) % tok.length];
+        if (ch !== " ") {
+          letters++;
+          const gr = clamp(rr * 1.12 + 10, 0, 255) | 0;
+          const gg2 = clamp(gg * 1.12 + 10, 0, 255) | 0;
+          const gb = clamp(bb * 1.12 + 10, 0, 255) | 0;
+          ctx.fillStyle = `rgb(${gr},${gg2},${gb})`;
+          ctx.fillText(ch, c * cellW + cellW * 0.5, y + cellH * 0.54);
+        }
+      }
+    }
+
+    // 6. Subtle glowing golden dust motes
+    const dustSize = Math.max(10, Math.round(Math.min(W, H) / 50));
+    ctx.font = `${dustSize}px "JetBrains Mono", monospace`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const turn = phase / TAU;
+    const dustFade = smoothstep(0.3, 1.0, t);
+    for (let i = 0; i < dust.length; i++) {
+      const d = dust[i];
+      const at = ((d.y - d.speed * turn) % 1 + 1) % 1;
+      const px = (d.x + 0.02 * Math.sin(phase + TAU * d.offset)) * W;
+      const py = at * H;
+      const row = Math.floor(py / cellH), col = Math.floor(px / cellW);
+      if (row >= 0 && row < rows && col >= 0 && col < cols && mBuf[row * cols + col]) continue;
+      const shine = Math.pow(0.5 + 0.5 * Math.sin(3 * phase + TAU * d.glow), 2) * Math.sin(Math.PI * at) * dustFade;
+      if (shine < 0.04) continue;
+      ctx.fillStyle = `rgba(${DUST_COLOR},${shine.toFixed(3)})`;
+      ctx.fillText(d.ch, px, py);
+    }
+
+    // 7. Bottom-left minimal HUD
+    const margin = Math.round(Math.min(W, H) * 0.045);
+    const hudPx = Math.max(12, Math.round(Math.min(W, H) * 0.024));
+    ctx.textAlign = "left";
+    ctx.textBaseline = "bottom";
+    ctx.font = `${hudPx}px "JetBrains Mono", "Consolas", monospace`;
+    const lh = Math.round(hudPx * 1.32);
+    const by = H - margin;
+    ctx.fillStyle = "rgba(176, 166, 160, 0.78)";
+    ctx.fillText(`letters ${letters.toLocaleString()}`, margin, by);
+    ctx.fillText(`tulips ${TULIPS.length}   bloom ${Math.round(bloomAvg * 100)}%`, margin, by - lh);
+    ctx.fillStyle = "rgba(246, 234, 226, 0.94)";
+    ctx.fillText("diamondart.dev", margin, by - lh * 2);
+
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
